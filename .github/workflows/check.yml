@@ -34,8 +34,10 @@ jobs:
       - name: Get VPN Gate nodes + check via Cloudflare Worker + build page
         run: python vpngate.py
         env:
-          # 已部署的检测 Worker (不要改动: 检测统一走这里)
-          CHECK_WORKER: "https://check.helei.kdns.fr/check?sstp=vpn:vpn@"
+          # 检测 Worker 地址: 优先读取仓库 Variable「CHECK_WORKER」
+          # (Settings → Secrets and variables → Actions → Variables, 形如 https://你的worker域名/check?sstp=vpn:vpn@)
+          # 未设置时自动回退到 vpngate.py 里的 DEFAULT_CHECK_WORKER, 不再写死第三方域名。
+          CHECK_WORKER: ${{ vars.CHECK_WORKER }}
           CHECK_CONCURRENCY: "32"
           CHECK_TIMEOUT: "90"
 
@@ -71,4 +73,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
       - name: Show site URL
-        run: 'echo "site: https://jerylihub.github.io/gate/ (deploy outcome: ${{ steps.deployment.outcome }})"'
+        run: |
+          OWNER=$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr '[:upper:]' '[:lower:]')
+          REPO=$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)
+          echo "site: https://${OWNER}.github.io/${REPO}/ (deploy outcome: ${{ steps.deployment.outcome }})"
