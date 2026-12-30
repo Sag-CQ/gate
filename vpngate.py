@@ -50,8 +50,12 @@ VPNGATE_MIRROR = os.environ.get(
     "VPNGATE_MIRROR",
     "https://raw.githubusercontent.com/fdciabdul/Vpngate-Scraper-API/main/json/data.json",
 )
-# 已部署的 Cloudflare Worker 检测接口 (GET /check?proxyip=host:port, 实测确认)
-WORKER_CHECK_URL = os.environ.get("CHECK_WORKER", "https://jwuha.sagq.kdns.fr/check?sstp=vpn:vpn@")
+# 已部署的 Cloudflare Worker 检测接口 (GET /check?sstp=vpn:vpn@host:port)
+# ★ 教程「位置一」就是这里: 把下面的域名换成你自己部署的 Worker Check 域名。
+# ★ 注意: 环境变量 CHECK_WORKER 优先级更高。旧版 check.yml 里写死了作者的域名,
+#   会导致「改了这里也不生效」, 本仓库已修正为不再写死 (见 .github/workflows/check.yml)。
+DEFAULT_CHECK_WORKER = "https://jwuha.sagq.kdns.fr/check?sstp=vpn:vpn@"
+WORKER_CHECK_URL = (os.environ.get("CHECK_WORKER") or "").strip() or DEFAULT_CHECK_WORKER
 CONCURRENCY = max(1, int(os.environ.get("CHECK_CONCURRENCY", "32")))   # 与 Worker 网页端一致的并发模型
 CHECK_TIMEOUT = float(os.environ.get("CHECK_TIMEOUT", "90"))          # 单请求客户端超时 (秒)
 MAX_CHECK_NODES = int(os.environ.get("MAX_CHECK_NODES", "0"))         # 0=不限; 本地测试可设小值
@@ -321,7 +325,7 @@ def check_one(node, session):
     try:
         r = session.get(url, timeout=CHECK_TIMEOUT, headers={"User-Agent": "Mozilla/5.0 (gate-checker)"})
         if r.status_code != 200:
-            out["error"] = f"HTTP {r.status_code}"
+            out["error"] = f"HTTP {r.status_code} body={r.text[:160]!r}"
             out["worker_error"] = True
             return out
         j = r.json()
@@ -352,7 +356,7 @@ def check_one(node, session):
             out["residential"] = classify_network(out["host"], None, None)
         return out
     except Exception as exc:
-        out["error"] = f"{type(exc).__name__}: {exc}"
+        out["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
         out["worker_error"] = True
         return out
 
@@ -407,7 +411,18 @@ def build_outputs(results, raw_count, sstp_count, source):
     return data
 
 
-CHAIN_URL = os.environ.get("CHAIN_URL", "https://jerylihub.github.io/gate/chains.txt")
+def _pages_base():
+    """GitHub Pages 站点根地址: Actions 里由 GITHUB_REPOSITORY 自动推导,
+    避免沿用作者仓库路径 (jerylihub.github.io/gate)。本地运行时回退到该默认值。"""
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if "/" in repo:
+        owner, name = repo.split("/", 1)
+        return f"https://{owner.lower()}.github.io/{name}"
+    return "https://jerylihub.github.io/gate"
+
+
+PAGES_BASE = _pages_base()
+CHAIN_URL = os.environ.get("CHAIN_URL", PAGES_BASE + "/chains.txt")
 
 
 def build_chains_text(data):
@@ -466,7 +481,7 @@ EDGE_HOSTS = [
     if h.strip()
 ]
 
-HOSTS_URL = os.environ.get("HOSTS_URL", "https://jerylihub.github.io/gate/hosts.txt")
+HOSTS_URL = os.environ.get("HOSTS_URL", PAGES_BASE + "/hosts.txt")
 
 
 def build_hosts_text(data):
@@ -521,11 +536,11 @@ def build_hosts_text(data):
     return "\n".join(lines) + "\n"
 
 
-# edgetunnel 完整订阅 (vless://) 配置
+# edgetunnel 完整订阅 (vless://) 配置 —— 已填成你自己的 edgetunnel 参数 (教程「位置三」)
 EDT_UUID = os.environ.get("EDT_UUID", "a8ae7c33-b5f5-45a0-bb6e-e828580cb50a")
-EDT_DOMAIN = os.environ.get("EDT_DOMAIN", "mute-snowflake-3d8e.19279820.workers.dev")
+EDT_DOMAIN = os.environ.get("EDT_DOMAIN", "jwhk.sagq6.de5.net")
 EDT_FINGERPRINT = os.environ.get("EDT_FINGERPRINT", "chrome")
-SUB_URL = os.environ.get("SUB_URL", "https://jerylihub.github.io/gate/sub.txt")
+SUB_URL = os.environ.get("SUB_URL", PAGES_BASE + "/sub.txt")
 
 
 def _b64_secret_encode(plaintext, secret):
@@ -681,6 +696,10 @@ def main():
 
     # 硬性失败: Worker 完全不可达 (没有任何一个请求拿到正常响应)
     if uniq and not success and len(worker_errors) == len(uniq):
+        log("FATAL", f"[诊断] 检测地址: {WORKER_CHECK_URL}")
+        log("FATAL", "[诊断] 前 5 个错误样本 (据此判断是域名不通 / 404 / 非 JSON / 403 等):")
+        for r in worker_errors[:5]:
+            log("FATAL", f"  - {r['host']}:{r['port']} -> {r.get('error')}")
         die("Worker 全部请求异常, 检测服务不可用 — 本次运行判定失败 (不生成空结果)")
 
     # 4) 结果 + 网页
