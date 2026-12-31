@@ -475,7 +475,7 @@ EDGE_HOSTS = [
     h.strip()
     for h in os.environ.get(
         "EDGE_HOSTS",
-        "www.speedtest.net:443,gitlab.com:443,www.sage.com:443,store.ubi.com:443,"
+        "so.360832.xyz:443,cdn.7zz.cn:443,images.chesscomfiles.com:443,www.shopify.com:443,www.dbs.com.sg:443,www.speedtest.net:443,gitlab.com:443,www.sage.com:443,store.ubi.com:443,"
         "hsl.upstate.edu:443,chrono24.com:443,dynadot.com:443,www.wuduanyun.com:443,www.leics.police.uk:443,cf.xreak.top:443,openai.com:443,cname.xingpingcn.top:443",
     ).split(",")
     if h.strip()
